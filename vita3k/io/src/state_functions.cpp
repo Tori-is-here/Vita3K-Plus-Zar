@@ -39,7 +39,7 @@ static const uint32_t page_size = []() -> uint32_t {
 }();
 
 SceOff FileStats::read(void *input_data, const int element_size, const SceSize element_count) const {
-    if (!wrapped_file)
+    if (!wrapped_file && !zar_file)
         return -1;
 
     if (element_size == 0 || element_count == 0)
@@ -60,6 +60,9 @@ SceOff FileStats::read(void *input_data, const int element_size, const SceSize e
     for (int i = 0; i < element_size * element_count; i += page_size)
         input_addr[i] = input_addr[i];
     input_addr[element_size * element_count - 1] = input_addr[element_size * element_count - 1];
+
+    if (zar_file)
+        return static_cast<SceOff>(zar_file->read(input_data, static_cast<uint64_t>(element_size) * element_count) / element_size);
 
     return fread(input_data, element_size, element_count, wrapped_file.get());
 }
@@ -83,7 +86,7 @@ int FileStats::truncate(const SceSize size) const {
 }
 
 bool FileStats::seek(const SceOff offset, const SceIoSeekMode seek_mode) const {
-    if (!wrapped_file)
+    if (!wrapped_file && !zar_file)
         return false;
 
     auto base = SEEK_SET;
@@ -101,6 +104,9 @@ bool FileStats::seek(const SceOff offset, const SceIoSeekMode seek_mode) const {
         return false;
     }
 
+    if (zar_file)
+        return zar_file->seek(offset, base);
+
 #ifdef _WIN32
     return _fseeki64(wrapped_file.get(), offset, base) == 0;
 #else
@@ -109,6 +115,9 @@ bool FileStats::seek(const SceOff offset, const SceIoSeekMode seek_mode) const {
 }
 
 SceOff FileStats::tell() const {
+    if (zar_file)
+        return static_cast<SceOff>(zar_file->tell());
+
     if (!wrapped_file)
         return -1;
 
