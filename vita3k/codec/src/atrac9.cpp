@@ -30,6 +30,7 @@ extern "C" {
 #include <util/log.h>
 
 #include <algorithm>
+#include <vector>
 
 struct FFMPEGAtrac9Info {
     uint32_t version;
@@ -84,6 +85,25 @@ void Atrac9DecoderState::load_state(const Atrac9DecoderSavedState *src) {
         std::copy_n(src->prev_values[0], 256, frame.Channels[0]->Mdct.ImdctPrevious);
     if (frame.Channels[1])
         std::copy_n(src->prev_values[1], 256, frame.Channels[1]->Mdct.ImdctPrevious);
+}
+
+// Vita3K-Plus calls Atrac9DecodeBounded from a modified LibAtrac9 that it does not publish.
+// Equivalent here: decode from a zero-padded copy of at most max_bytes bytes, so a corrupt or
+// truncated frame can never read past the current superframe, and reject frames that claim more.
+static int Atrac9DecodeBounded(void *handle, const uint8_t *data, uint32_t max_bytes, short *pcm, int *bytes_used) {
+    *bytes_used = 0;
+    if (!data || max_bytes == 0)
+        return ERR_UNPACK_SUPERFRAME_FLAG_INVALID;
+
+    constexpr size_t padding = 64; // the bit reader may peek a few bytes past the end of a frame
+    thread_local std::vector<uint8_t> buffer;
+    buffer.assign(max_bytes + padding, 0);
+    memcpy(buffer.data(), data, max_bytes);
+
+    const int res = Atrac9Decode(handle, buffer.data(), pcm, bytes_used);
+    if (res == ERR_SUCCESS && (*bytes_used < 0 || static_cast<uint32_t>(*bytes_used) > max_bytes))
+        return ERR_UNPACK_SUPERFRAME_FLAG_INVALID;
+    return res;
 }
 
 bool Atrac9DecoderState::send(const uint8_t *data, uint32_t size) {
