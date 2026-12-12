@@ -1432,7 +1432,7 @@ std::string resolve_path(IOState &io, const char *input, const fs::path &vita_fs
             continue;
 
         const fs::path host_path = expand_path(io, candidate.c_str(), vita_fs_path);
-        if (fs::exists(host_path))
+        if (fs::exists(host_path) || zarfs::exists(host_path))
             return candidate;
     }
 
